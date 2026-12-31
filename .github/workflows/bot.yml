@@ -117,8 +117,34 @@ jobs:
               if isinstance(d, dict):
                   for k in ('assistant_session', 'assistant_phone', 'child_bots'):
                       d.pop(k, None)
+                  groups = d.get('groups')
+                  if isinstance(groups, dict):
+                      for g in groups.values():
+                          if isinstance(g, dict):
+                              g.pop('title', None)
+                  for key in ('muted_log', 'group_bans', 'group_kicks'):
+                      recs = d.get(key)
+                      if isinstance(recs, list):
+                          for r in recs:
+                              if isinstance(r, dict):
+                                  r.pop('name', None)
                   json.dump(d, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
-                  print('scrub: secrets removed from admin_panel_data.json')
+                  print('scrub: secrets, group titles and member names removed from admin_panel_data.json')
+          e = 'entertainment_data.json'
+          if os.path.exists(e):
+              try:
+                  d2 = json.load(open(e, encoding='utf-8'))
+              except Exception as ex:
+                  print('scrub: entertainment_data unreadable:', ex)
+                  d2 = None
+              if isinstance(d2, dict):
+                  mar = d2.get('marriages')
+                  if isinstance(mar, dict):
+                      for r in mar.values():
+                          if isinstance(r, dict):
+                              r.pop('name', None)
+                  json.dump(d2, open(e, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
+                  print('scrub: names removed from entertainment_data.json marriages')
           PY
           for f in admin_panel_data.json entertainment_data.json features_state.json edit_feed_subscribers.json story_feed_subscribers.json entertain_feed_subscribers.json azkar_feed_subscribers.json quote_feed_subscribers.json; do
             [ -f "$f" ] && git add -f "$f"
