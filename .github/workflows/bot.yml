@@ -1,0 +1,106 @@
+name: bot
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: ffmpeg (present on the runner, install only if missing)
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+          ffmpeg -version | head -1
+
+      - name: python deps
+        run: |
+          python -m pip install --upgrade pip -q
+          python -m pip install -r requirements.txt -q
+          python -c "import telebot, yt_dlp, pytz, requests; print('deps ok, yt-dlp', yt_dlp.version.__version__)"
+
+      - name: yt-dlp smoke test
+        continue-on-error: true
+        run: |
+          yt-dlp --version
+          yt-dlp --no-playlist --download-sections "*0-10" --force-keyframes-at-cuts -f "bv*[height<=360]+ba/b[height<=360]/b" -o "/tmp/smoke.%(ext)s" "https://www.youtube.com/watch?v=aqz-KE-bpKQ" 2>&1 | tail -20
+          ls -l /tmp/smoke.* 2>/dev/null || echo "SMOKE: no file produced"
+
+      - name: run the bot (55 min)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          set +e
+          timeout 3300 python -u app.py 2>&1 | sed -uE 's/[0-9]{6,12}:[A-Za-z0-9_-]{30,}/[REDACTED]/g' | tee bot_run.log &
+          BOT_PID=$!
+          sleep 45
+          echo "--- telegram api check (while the bot is polling) ---"
+          python - <<'PY'
+          import os, urllib.request, urllib.error
+          t = os.environ.get('TELEGRAM_BOT_TOKEN') or ''
+          if not t:
+              print('CHECK: no token in the environment')
+          else:
+              def call(m):
+                  try:
+                      with urllib.request.urlopen('https://api.telegram.org/bot%s/%s' % (t, m), timeout=25) as r:
+                          return r.status, r.read().decode('utf-8', 'replace')
+                  except urllib.error.HTTPError as e:
+                      return e.code, e.read().decode('utf-8', 'replace')
+                  except Exception as e:
+                      return 0, repr(e)
+              s, b = call('getMe')
+              print('CHECK getMe ->', s, b[:300])
+              s, b = call('getUpdates?limit=1&timeout=0')
+              print('CHECK getUpdates ->', s, b[:300])
+          PY
+          echo "--- bot log tail ---"
+          tail -n 30 bot_run.log
+          wait $BOT_PID
+
+      - name: save state
+        if: always()
+        run: |
+          set +e
+          git config user.name bot
+          git config user.email bot@users.noreply.github.com
+          python - <<'PY'
+          import json, os
+          p = 'admin_panel_data.json'
+          if os.path.exists(p):
+              try:
+                  d = json.load(open(p, encoding='utf-8'))
+              except Exception as e:
+                  print('scrub: unreadable, leaving as is:', e)
+                  d = None
+              if isinstance(d, dict):
+                  for k in ('assistant_session', 'assistant_phone', 'child_bots'):
+                      d.pop(k, None)
+                  json.dump(d, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
+                  print('scrub: secrets removed from admin_panel_data.json')
+          PY
+          for f in admin_panel_data.json entertainment_data.json features_state.json edit_feed_subscribers.json story_feed_subscribers.json entertain_feed_subscribers.json azkar_feed_subscribers.json quote_feed_subscribers.json; do
+            [ -f "$f" ] && git add -f "$f"
+          done
+          git diff --cached --quiet || git commit -m "state $(date -u +%FT%T)"
+          git push || true
+          git status --short | head -20
