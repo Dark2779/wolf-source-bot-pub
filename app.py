@@ -76,13 +76,13 @@ ERROR_LOG_BUFFER = []
 _ERROR_LOG_MAX = 20
 
 def log_cmd(msg, extra=''):
-    user = f'{msg.from_user.first_name}({msg.from_user.id})' if msg.from_user else '?'
-    chat = f"{msg.chat.title or 'PM'}({msg.chat.id})"
+    user = f'id{msg.from_user.id}' if msg.from_user else '?'
+    chat = f"{msg.chat.type}:{msg.chat.id}"
     text = _redact_sensitive((msg.text or '')[:80])
     logger.info(f'CMD | {user} | {chat} | {repr(text)} {extra}')
 
 def log_cb(call, extra=''):
-    user = f'{call.from_user.first_name}({call.from_user.id})' if call.from_user else '?'
+    user = f'id{call.from_user.id}' if call.from_user else '?'
     logger.info(f'CB  | {user} | data={repr(call.data)} {extra}')
 
 def _redact_sensitive(value):
