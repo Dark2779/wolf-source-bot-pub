@@ -73,7 +73,7 @@ jobs:
           sleep 45
           echo "--- telegram api check (while the bot is polling) ---"
           python - <<'PY'
-          import os, urllib.request, urllib.error
+          import os, time, urllib.request, urllib.error
           t = os.environ.get('TELEGRAM_BOT_TOKEN') or ''
           if not t:
               print('CHECK: no token in the environment')
@@ -88,8 +88,12 @@ jobs:
                       return 0, repr(e)
               s, b = call('getMe')
               print('CHECK getMe ->', s, b[:300])
-              s, b = call('getUpdates?limit=1&timeout=0')
-              print('CHECK getUpdates ->', s, b[:300])
+              for i in range(3):
+                  s, b = call('getUpdates?limit=1&timeout=0')
+                  print('CHECK getUpdates try%d ->' % (i + 1), s, b[:200])
+                  s, b = call('getWebhookInfo')
+                  print('CHECK webhook try%d ->' % (i + 1), s, b[:250])
+                  time.sleep(25)
           PY
           echo "--- bot log tail ---"
           tail -n 30 bot_run.log
