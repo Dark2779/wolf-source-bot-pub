@@ -1,0 +1,17 @@
+# runtime junk, never committed
+downloads/
+tiktok_memes/
+tiktok_edits/
+fonts/
+child_bots_data/
+__pycache__/
+*.pyc
+*.log
+cookies.txt
+tiktok_cookies.txt
+proxies.txt
+proxies_cache.json
+session_data.json
+tiktok_memes_index.json
+tiktok_edits_index.json
+owner_photo.jpg
