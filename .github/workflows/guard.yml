@@ -1,0 +1,29 @@
+name: guard
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: dispatch the bot when nothing is running
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          active=$(gh run list --workflow=bot.yml --limit 20 --json status --jq '[.[] | select(.status == "in_progress" or .status == "queued")] | length')
+          echo "active bot runs: $active"
+          if [ "$active" -eq 0 ]; then
+            gh workflow run bot.yml
+            echo "guard: dispatched a bot run"
+          else
+            echo "guard: bot already running or queued, nothing to do"
+          fi
