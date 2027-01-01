@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: bot
@@ -58,6 +58,26 @@ jobs:
           yt-dlp --js-runtimes node $CK --no-playlist --download-sections "*0-10" --force-keyframes-at-cuts -f "bv*[height<=360]+ba/b[height<=360]/b" -o "/tmp/smoke.%(ext)s" "https://www.youtube.com/watch?v=aqz-KE-bpKQ" 2>&1 | tail -20
           ls -l /tmp/smoke.* 2>/dev/null || echo "SMOKE: no file produced"
 
+      - name: restore state (private repo, never the public one)
+        env:
+          STATE_SSH_KEY: ${{ secrets.STATE_SSH_KEY }}
+        run: |
+          if [ -z "$STATE_SSH_KEY" ]; then
+            echo "no STATE_SSH_KEY secret: starting with empty state"
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$STATE_SSH_KEY" > ~/.ssh/state_key
+          chmod 600 ~/.ssh/state_key
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/state_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=no"
+          rm -rf /tmp/state
+          git clone --depth 1 git@github.com:Dark2779/wolf-source-bot-state.git /tmp/state 2>&1 | tail -3
+          for f in /tmp/state/*.json; do
+            [ -f "$f" ] && cp "$f" . && echo "restored $(basename "$f")"
+          done
+          ls -l *.json 2>/dev/null | head -20
+
       - name: run the bot (55 min)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -99,12 +119,16 @@ jobs:
           tail -n 30 bot_run.log
           wait $BOT_PID
 
-      - name: save state
+      - name: save state (private repo only)
         if: always()
+        env:
+          STATE_SSH_KEY: ${{ secrets.STATE_SSH_KEY }}
         run: |
           set +e
-          git config user.name bot
-          git config user.email bot@users.noreply.github.com
+          if [ -z "$STATE_SSH_KEY" ]; then
+            echo "no STATE_SSH_KEY secret: state not saved, nothing published"
+            exit 0
+          fi
           python - <<'PY'
           import json, os
           p = 'admin_panel_data.json'
@@ -129,7 +153,7 @@ jobs:
                               if isinstance(r, dict):
                                   r.pop('name', None)
                   json.dump(d, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
-                  print('scrub: secrets, group titles and member names removed from admin_panel_data.json')
+                  print('scrub: done')
           e = 'entertainment_data.json'
           if os.path.exists(e):
               try:
@@ -144,11 +168,21 @@ jobs:
                           if isinstance(r, dict):
                               r.pop('name', None)
                   json.dump(d2, open(e, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
-                  print('scrub: names removed from entertainment_data.json marriages')
+                  print('scrub: entertainment done')
           PY
+          mkdir -p ~/.ssh
+          printf '%s\n' "$STATE_SSH_KEY" > ~/.ssh/state_key
+          chmod 600 ~/.ssh/state_key
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/state_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=no"
+          rm -rf /tmp/state
+          git clone --depth 1 git@github.com:Dark2779/wolf-source-bot-state.git /tmp/state 2>&1 | tail -3
           for f in admin_panel_data.json entertainment_data.json features_state.json edit_feed_subscribers.json story_feed_subscribers.json entertain_feed_subscribers.json azkar_feed_subscribers.json quote_feed_subscribers.json; do
-            [ -f "$f" ] && git add -f "$f"
+            [ -f "$f" ] && cp "$f" /tmp/state/ && echo "saved $f"
           done
-          git diff --cached --quiet || git commit -m "state $(date -u +%FT%T)"
-          git push || true
-          git status --short | head -20
+          cd /tmp/state || { echo "state repo unavailable"; exit 0; }
+          git config user.name bot
+          git config user.email bot@users.noreply.github.com
+          git add -A
+          git diff --cached --quiet && echo "no state changes" || git commit -m "state $(date -u +%FT%T)"
+          git push origin HEAD:main && echo "state pushed" || echo "state push failed"
