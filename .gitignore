@@ -15,3 +15,8 @@ session_data.json
 tiktok_memes_index.json
 tiktok_edits_index.json
 owner_photo.jpg
+# bot state lives in the private repo only
+admin_panel_data.json
+entertainment_data.json
+features_state.json
+*_feed_subscribers.json
